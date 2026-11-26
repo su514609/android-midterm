@@ -85,6 +85,12 @@ public class NotesList extends AppCompatActivity {
     /** 排序方式在 SharedPreferences 中的键 */
     private static final String PREF_SORT_ORDER = "sort_order";
 
+    /** 是否已经处理过首次启动的示例笔记 */
+    private static final String PREF_SAMPLE_SEEDED = "sample_notes_seeded";
+
+    /** 首次启动写入的示例笔记数量 */
+    private static final int SAMPLE_NOTE_COUNT = 5;
+
     /** 排序方式：修改时间倒序 */
     private static final int SORT_MODIFIED_DESC = 0;
     /** 排序方式：修改时间正序 */
@@ -191,7 +197,83 @@ public class NotesList extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         // 从编辑器返回时重新查询，保证时间戳、分类、颜色都是最新的
+        // 全新安装后第一次打开时，写入几篇示例笔记，避免列表一片空白
+        seedSampleNotesIfNeeded();
+
         requery();
+    }
+
+    /**
+     * 首次启动时写入示例笔记。
+     *
+     * 只在「从未写过示例数据」且「当前一条笔记都没有」两个条件同时满足时才插入：
+     * 老用户升级上来时库里已有笔记，这里只补一个标记，不会重复插入；
+     * 用户自己把笔记删光了，也不会再被这些示例数据填充回来。
+     */
+    private void seedSampleNotesIfNeeded() {
+        if (mPrefs.getBoolean(PREF_SAMPLE_SEEDED, false)) {
+            return;
+        }
+
+        Cursor cursor = getContentResolver().query(NotePad.Notes.CONTENT_URI,
+                new String[]{NotePad.Notes._ID}, null, null, null);
+        int count = (cursor == null) ? 0 : cursor.getCount();
+        if (cursor != null) {
+            cursor.close();
+        }
+
+        if (count == 0) {
+            long now = System.currentTimeMillis();
+            long minute = 60 * 1000L;
+            long hour = 60 * minute;
+            long day = 24 * hour;
+
+            // 时间从近到远，保证列表默认按「修改时间倒序」时的顺序自然
+            insertSampleNote("周末采购清单",
+                    "- 牛奶、鸡蛋、全麦面包\n"
+                            + "- 洗衣液、厨房纸\n"
+                            + "- 苹果和橙子各两斤\n"
+                            + "- 给阳台的绿萝买瓶营养液",
+                    "生活", 2, now - 30 * minute);
+            insertSampleNote("阳台种菜小计划",
+                    "- 先买两个长条花盆，放在南边阳台\n"
+                            + "- 小番茄、辣椒、生菜比较好养\n"
+                            + "- 周末去花市看看种子和小铲子\n"
+                            + "- 盆底垫点陶粒，别积水",
+                    "灵感", 0, now - 3 * hour);
+            insertSampleNote("晚饭吃什么",
+                    "- 冰箱里还有鸡腿和两根胡萝卜\n"
+                            + "- 土豆炖鸡腿，再炒个青菜就够了\n"
+                            + "- 吃完顺路把酸奶买回来",
+                    NotePad.Notes.DEFAULT_CATEGORY, 4, now - day - 2 * hour);
+            insertSampleNote("英语口语练习计划",
+                    "- 每天早上跟读 20 分钟，用慢速 VOA\n"
+                            + "- 晚上把当天的新词记到本子上\n"
+                            + "- 周日复盘一次，重点练连读和弱读",
+                    "学习", 5, now - day - 4 * hour);
+            insertSampleNote("周五例会待办",
+                    "- 周三前把项目进度表更新好\n"
+                            + "- 例会前同步测试用例的覆盖情况\n"
+                            + "- 会后整理待办，写清负责人和时间",
+                    "工作", 3, now - 2 * day - 5 * hour);
+
+            Log.i(TAG, "首次启动，已写入 " + SAMPLE_NOTE_COUNT + " 篇示例笔记");
+        }
+
+        mPrefs.edit().putBoolean(PREF_SAMPLE_SEEDED, true).apply();
+    }
+
+    /** 插入一篇示例笔记 */
+    private void insertSampleNote(String title, String note, String category,
+                                  int color, long time) {
+        ContentValues values = new ContentValues();
+        values.put(NotePad.Notes.COLUMN_NAME_TITLE, title);
+        values.put(NotePad.Notes.COLUMN_NAME_NOTE, note);
+        values.put(NotePad.Notes.COLUMN_NAME_CATEGORY, category);
+        values.put(NotePad.Notes.COLUMN_NAME_COLOR, color);
+        values.put(NotePad.Notes.COLUMN_NAME_CREATE_DATE, time);
+        values.put(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, time);
+        getContentResolver().insert(NotePad.Notes.CONTENT_URI, values);
     }
 
     /**
